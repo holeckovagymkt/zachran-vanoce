@@ -1,0 +1,1409 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Zachraň Vánoce! – Útulná 3D vánoční hra</title>
+    <!-- Tailwind CSS pro čisté, moderní a responzivní UI -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: útulné a elegantní písmo -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,600;0,700;1,600&display=swap" rel="stylesheet">
+    <!-- Three.js r128 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: #121a16;
+            font-family: 'Fredoka', sans-serif;
+            color: #fdf6e3;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .font-display {
+            font-family: 'Playfair Display', serif;
+        }
+        #game-canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+            cursor: pointer;
+        }
+        /* Papírový styl pro seznam od Ježíška */
+        .parchment {
+            background: linear-gradient(145deg, rgba(255, 250, 240, 0.94) 0%, rgba(244, 230, 202, 0.94) 100%);
+            color: #3d2817;
+            border: 2px solid #d4af37;
+            box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45), inset 0 0 18px rgba(184, 134, 11, 0.14);
+            backdrop-filter: blur(8px);
+        }
+        /* Jemná animace zaměřovače */
+        #crosshair {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: rgba(255, 246, 227, 0.85);
+            border: 1.5px solid rgba(61, 40, 23, 0.65);
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            z-index: 20;
+            transition: transform 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+        }
+        #crosshair.active {
+            transform: translate(-50%, -50%) scale(1.65);
+            background: #ffe082;
+            box-shadow: 0 0 12px rgba(255, 224, 130, 0.95);
+            border-color: #8b2635;
+        }
+        /* Animace odškrtnutí úkolu */
+        @keyframes popCheck {
+            0% { transform: scale(0.5); }
+            60% { transform: scale(1.3); }
+            100% { transform: scale(1); }
+        }
+        .check-pop {
+            animation: popCheck 0.4s ease-out;
+        }
+        /* Skrytí scrollbarů na mobilu */
+        ::-webkit-scrollbar {
+            width: 0px;
+            height: 0px;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 3D Plátno -->
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Zaměřovací tečka uprostřed -->
+    <div id="crosshair"></div>
+
+    <!-- Interaktivní nápověda při zaměření předmětu -->
+    <div id="interact-prompt" class="fixed left-1/2 top-[56%] -translate-x-1/2 z-20 pointer-events-none opacity-0 transition-opacity duration-200">
+        <div class="px-4 py-2 rounded-2xl bg-[#132a21]/90 border border-[#f5b942]/80 text-[#fdf6e3] text-sm sm:text-base font-medium shadow-2xl backdrop-blur-md flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded-md bg-[#f5b942] text-[#3d2817] text-xs font-bold">E / Klik</span>
+            <span id="interact-text">Interagovat</span>
+        </div>
+    </div>
+
+    <!-- Horní lišta: Vánoční atmosféra a ovládání zvuku -->
+    <header id="hud-top" class="fixed top-3 left-3 right-3 sm:top-4 sm:left-4 sm:right-4 z-20 flex items-center justify-between gap-3 pointer-events-none opacity-0 transition-opacity duration-500">
+        <!-- Ukazatel vánoční atmosféry -->
+        <div class="pointer-events-auto parchment rounded-2xl px-4 py-2.5 flex items-center gap-3 max-w-sm w-full sm:w-auto sm:min-w-[290px]">
+            <span class="text-xl">🎄</span>
+            <div class="flex-1">
+                <div class="flex justify-between items-center text-xs sm:text-sm font-semibold text-[#5c1f29] mb-1">
+                    <span>Vánoční atmosféra</span>
+                    <span id="atmosphere-percent" class="text-[#8b2635]">0%</span>
+                </div>
+                <div class="w-full h-2.5 bg-[#3d2817]/15 rounded-full overflow-hidden border border-[#d4af37]/50">
+                    <div id="atmosphere-bar" class="h-full rounded-full transition-all duration-700 ease-out"
+                         style="width: 0%; background: linear-gradient(90deg, #8b2635 0%, #d4af37 55%, #ffe082 100%);"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Pravá tlačítka: Zvuk a Nápověda -->
+        <div class="pointer-events-auto flex items-center gap-2">
+            <button id="mute-btn" onclick="toggleMute()"
+                    class="px-3.5 py-2.5 rounded-2xl bg-[#132a21]/85 hover:bg-[#1e3f32] border border-[#f5b942]/50 text-[#fdf6e3] text-sm font-medium shadow-lg backdrop-blur-md transition flex items-center gap-1.5"
+                    title="Zapnout/vypnout zvuk a hudbu">
+                <span id="mute-icon">🔔</span>
+                <span id="mute-label" class="hidden sm:inline">Zvuk</span>
+            </button>
+            <button onclick="resetGame()"
+                    class="px-3.5 py-2.5 rounded-2xl bg-[#8b2635]/85 hover:bg-[#8b2635] border border-[#f5b942]/40 text-[#fdf6e3] text-sm font-medium shadow-lg backdrop-blur-md transition"
+                    title="Začít znovu">
+                ↺
+            </button>
+        </div>
+    </header>
+
+    <!-- Kompaktní sbalitelný seznam od Ježíška v pravém dolním rohu -->
+    <aside id="hud-todo" class="fixed bottom-3 right-3 sm:bottom-5 sm:right-5 z-20 w-[260px] sm:w-[290px] opacity-0 transition-opacity duration-500">
+        <div class="parchment rounded-2xl overflow-hidden">
+            <button onclick="toggleTodoList()" class="w-full px-4 py-2.5 flex items-center justify-between text-left hover:bg-black/5 transition">
+                <div class="flex items-center gap-2">
+                    <span class="w-5 h-5 rounded-full bg-[#8b2635] text-[#fdf6e3] text-[10px] flex items-center justify-center font-bold">★</span>
+                    <span class="font-display font-bold text-sm sm:text-base text-[#5c1f29]">Seznam od Ježíška</span>
+                </div>
+                <span id="todo-toggle-icon" class="text-xs font-bold text-[#8b2635]">▼</span>
+            </button>
+            <div id="todo-body" class="px-3 pb-3 pt-1 space-y-1.5 text-xs sm:text-sm max-h-[45vh] overflow-y-auto transition-all">
+                <!-- Obývák -->
+                <div id="todo-tree-ornaments" class="flex items-center gap-2 p-1.5 rounded-xl bg-white/50 border border-[#d4af37]/25">
+                    <span class="todo-check w-4 h-4 rounded-full border-2 border-[#8b2635] flex items-center justify-center text-[10px] font-bold flex-shrink-0"></span>
+                    <span class="flex-1 leading-tight">Ozdobit stromeček a dát hvězdu</span>
+                </div>
+                <div id="todo-tree-lights" class="flex items-center gap-2 p-1.5 rounded-xl bg-white/50 border border-[#d4af37]/25">
+                    <span class="todo-check w-4 h-4 rounded-full border-2 border-[#8b2635] flex items-center justify-center text-[10px] font-bold flex-shrink-0"></span>
+                    <span class="flex-1 leading-tight">Rozsvítit světýlka</span>
+                </div>
+                <div id="todo-gifts" class="flex items-center gap-2 p-1.5 rounded-xl bg-white/50 border border-[#d4af37]/25">
+                    <span class="todo-check w-4 h-4 rounded-full border-2 border-[#8b2635] flex items-center justify-center text-[10px] font-bold flex-shrink-0"></span>
+                    <span class="flex-1 leading-tight" id="label-gifts">Zabalit dárky (0/3)</span>
+                </div>
+                <!-- Kuchyň -->
+                <div id="todo-schnitzel" class="flex items-center gap-2 p-1.5 rounded-xl bg-white/50 border border-[#d4af37]/25">
+                    <span class="todo-check w-4 h-4 rounded-full border-2 border-[#8b2635] flex items-center justify-center text-[10px] font-bold flex-shrink-0"></span>
+                    <span class="flex-1 leading-tight" id="label-schnitzel">Obalit a osmažit řízky (0/4)</span>
+                </div>
+                <div id="todo-cookies" class="flex items-center gap-2 p-1.5 rounded-xl bg-white/50 border border-[#d4af37]/25">
+                    <span class="todo-check w-4 h-4 rounded-full border-2 border-[#8b2635] flex items-center justify-center text-[10px] font-bold flex-shrink-0"></span>
+                    <span class="flex-1 leading-tight" id="label-cookies">Srovnat cukroví na talíř (0/4)</span>
+                </div>
+                <!-- Ložnice -->
+                <div id="todo-bed" class="flex items-center gap-2 p-1.5 rounded-xl bg-white/50 border border-[#d4af37]/25">
+                    <span class="todo-check w-4 h-4 rounded-full border-2 border-[#8b2635] flex items-center justify-center text-[10px] font-bold flex-shrink-0"></span>
+                    <span class="flex-1 leading-tight">Ustlat postel</span>
+                </div>
+                <div id="todo-socks" class="flex items-center gap-2 p-1.5 rounded-xl bg-white/50 border border-[#d4af37]/25">
+                    <span class="todo-check w-4 h-4 rounded-full border-2 border-[#8b2635] flex items-center justify-center text-[10px] font-bold flex-shrink-0"></span>
+                    <span class="flex-1 leading-tight" id="label-socks">Posbírat ponožky do koše (0/3)</span>
+                </div>
+            </div>
+        </div>
+    </aside>
+
+    <!-- Malý indikátor aktuální místnosti vlevo dole -->
+    <div id="room-indicator" class="fixed bottom-3 left-3 sm:bottom-5 sm:left-5 z-20 pointer-events-none opacity-0 transition-opacity duration-500">
+        <div class="px-3.5 py-2 rounded-2xl bg-[#132a21]/80 border border-[#d4af37]/40 text-xs sm:text-sm text-[#fdf6e3] backdrop-blur-md shadow-lg">
+            <span id="room-name" class="font-semibold text-[#f5b942]">Obývák</span>
+            <span class="hidden sm:inline text-[#fdf6e3]/70 ml-2">• WASD chůze • Myš rozhlížení • E / Klik akce</span>
+        </div>
+    </div>
+
+    <!-- Úvodní útulná obrazovka -->
+    <div id="start-overlay" class="fixed inset-0 z-40 flex items-center justify-center p-4 bg-[#0d1914]/75 backdrop-blur-sm">
+        <div class="parchment max-w-lg w-full rounded-3xl p-7 sm:p-9 text-center shadow-2xl border-4 border-[#d4af37]">
+            <div class="text-5xl mb-2">🎄✨</div>
+            <h1 class="font-display text-3xl sm:text-4xl font-bold text-[#8b2635] mb-2">
+                Zachraň Vánoce!
+            </h1>
+            <p class="text-[#3d2817] text-sm sm:text-base leading-relaxed mb-5">
+                Vstup do útulného vánočního bytu jako malý skřítek. Bez spěchu, bez časového limitu a bez překážek — jen v klidu ozdob stromeček, zabal dárky, obal řízky, srovnej cukroví a ustel postel.
+            </p>
+            <div class="grid grid-cols-3 gap-2 text-xs text-[#5c3a21] bg-white/45 rounded-2xl p-3 mb-6 border border-[#d4af37]/30">
+                <div><span class="font-bold block text-[#8b2635]">WASD / Šipky</span>Chůze po bytě</div>
+                <div><span class="font-bold block text-[#8b2635]">Myš / Tažení</span>Rozhlížení</div>
+                <div><span class="font-bold block text-[#8b2635]">E / Klik</span>Opravit věc</div>
+            </div>
+            <button onclick="startGame()"
+                    class="px-8 py-3.5 rounded-2xl bg-[#8b2635] hover:bg-[#a63142] text-[#fdf6e3] text-lg font-bold shadow-xl border-2 border-[#f5b942] transition transform hover:scale-105 active:scale-95">
+                Hrát
+            </button>
+        </div>
+    </div>
+
+    <!-- Slavnostní zpráva po dosažení 100 % -->
+    <div id="victory-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/55 backdrop-blur-sm">
+        <div class="parchment max-w-md w-full rounded-3xl p-7 text-center shadow-2xl border-4 border-[#d4af37]">
+            <div class="text-5xl mb-3">🎄🎁✨</div>
+            <h2 class="font-display text-3xl font-bold text-[#8b2635] mb-3">
+                Vánoce jsou zachráněny!
+            </h2>
+            <p class="text-[#3d2817] text-base leading-relaxed mb-6">
+                Můžeš si byt dál v klidu prohlížet nebo začít znovu.
+            </p>
+            <div class="flex flex-col sm:flex-row gap-3 justify-center">
+                <button onclick="closeVictoryModal()"
+                        class="px-5 py-3 rounded-2xl bg-[#1e5631] hover:bg-[#256b3d] text-[#fdf6e3] font-semibold shadow-md transition">
+                    Prohlížet byt
+                </button>
+                <button onclick="resetGame()"
+                        class="px-5 py-3 rounded-2xl bg-[#8b2635] hover:bg-[#a63142] text-[#fdf6e3] font-semibold shadow-md transition">
+                    Začít znovu
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // =========================================================================
+        // 1. WEB AUDIO API – JEMNÉ ZVUKY A HUDEBNÍ SKŘÍŇKA
+        // =========================================================================
+        let audioCtx = null;
+        let isMuted = false;
+        let musicBoxTimer = null;
+        let musicNoteIndex = 0;
+
+        // Jednoduchá vánoční melodie ve stylu hudební skříňky (tóny v Hz)
+        const carolMelody = [
+            392.00, 523.25, 523.25, 587.33, 523.25, 493.88, 440.00, 440.00,
+            440.00, 587.33, 587.33, 659.25, 587.33, 523.25, 493.88, 392.00,
+            392.00, 659.25, 659.25, 698.46, 659.25, 587.33, 523.25, 440.00,
+            392.00, 392.00, 440.00, 587.33, 493.88, 523.25, 0, 0
+        ];
+
+        function initAudio() {
+            if (!audioCtx) {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (AudioCtx) audioCtx = new AudioCtx();
+            }
+            if (audioCtx && audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+        }
+
+        function playTone(freq, duration = 0.4, type = 'sine', volume = 0.08) {
+            if (isMuted || !freq) return;
+            try {
+                initAudio();
+                if (!audioCtx) return;
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+                gain.gain.setValueAtTime(0.0001, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(volume, audioCtx.currentTime + 0.02);
+                gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + duration);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start();
+                osc.stop(audioCtx.currentTime + duration + 0.05);
+            } catch (e) { /* Tiché selhání */ }
+        }
+
+        function playChime() {
+            playTone(659.25, 0.35, 'sine', 0.09);
+            setTimeout(() => playTone(987.77, 0.55, 'triangle', 0.07), 85);
+        }
+
+        function playTaskComplete() {
+            playTone(523.25, 0.35, 'sine', 0.1);
+            setTimeout(() => playTone(659.25, 0.35, 'sine', 0.1), 100);
+            setTimeout(() => playTone(783.99, 0.45, 'triangle', 0.1), 200);
+            setTimeout(() => playTone(1046.50, 0.8, 'sine', 0.09), 310);
+        }
+
+        function startMusicBox() {
+            if (musicBoxTimer) return;
+            musicBoxTimer = setInterval(() => {
+                if (isMuted || !gameStarted) return;
+                const note = carolMelody[musicNoteIndex % carolMelody.length];
+                // Hlasitost hudební skříňky jemně roste s postupem atmosféry
+                const prog = getProgressRatio();
+                const vol = 0.018 + prog * 0.03;
+                if (note > 0) playTone(note, 0.75, 'sine', vol);
+                musicNoteIndex++;
+            }, 520);
+        }
+
+        function toggleMute() {
+            isMuted = !isMuted;
+            document.getElementById('mute-icon').textContent = isMuted ? '🔕' : '🔔';
+            document.getElementById('mute-label').textContent = isMuted ? 'Ztlumeno' : 'Zvuk';
+        }
+
+        // =========================================================================
+        // 2. PROCEDURÁLNÍ TEXTURY (CanvasTexture)
+        // =========================================================================
+        function createWoodFloorTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 512;
+            canvas.height = 512;
+            const ctx = canvas.getContext('2d');
+
+            // Teplý dubový základ
+            ctx.fillStyle = '#8b5e3c';
+            ctx.fillRect(0, 0, 512, 512);
+
+            const plankH = 64;
+            for (let row = 0; row < 8; row++) {
+                const y = row * plankH;
+                const offset = (row % 2) * 128;
+                for (let col = -1; col < 3; col++) {
+                    const x = col * 256 + offset;
+                    const shade = 0.9 + Math.random() * 0.2;
+                    ctx.fillStyle = `rgb(${Math.round(145 * shade)}, ${Math.round(98 * shade)}, ${Math.round(62 * shade)})`;
+                    ctx.fillRect(x, y, 254, plankH - 2);
+
+                    // Jemná léta dřeva
+                    ctx.strokeStyle = `rgba(75, 42, 20, ${0.12 + Math.random() * 0.1})`;
+                    ctx.lineWidth = 1.5;
+                    for (let i = 0; i < 6; i++) {
+                        ctx.beginPath();
+                        const ly = y + 6 + i * 9 + Math.random() * 3;
+                        ctx.moveTo(x, ly);
+                        ctx.bezierCurveTo(x + 80, ly + (Math.random() - 0.5) * 6, x + 170, ly + (Math.random() - 0.5) * 6, x + 254, ly);
+                        ctx.stroke();
+                    }
+                }
+            }
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+            tex.repeat.set(4, 3);
+            tex.encoding = THREE.sRGBEncoding;
+            return tex;
+        }
+
+        function createWoodRoughnessMap() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 256;
+            canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#999999';
+            ctx.fillRect(0, 0, 256, 256);
+            for (let y = 0; y < 256; y += 32) {
+                ctx.fillStyle = `rgb(${120 + Math.random() * 40},${120 + Math.random() * 40},${120 + Math.random() * 40})`;
+                ctx.fillRect(0, y, 256, 30);
+                ctx.fillStyle = '#dcdcdc';
+                ctx.fillRect(0, y + 30, 256, 2);
+            }
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+            tex.repeat.set(4, 3);
+            return tex;
+        }
+
+        function createWallpaperTexture(baseColor, stripeColor, motifColor) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 256;
+            canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = baseColor;
+            ctx.fillRect(0, 0, 256, 256);
+
+            // Jemné svislé pruhy
+            ctx.fillStyle = stripeColor;
+            for (let x = 0; x < 256; x += 32) {
+                ctx.fillRect(x, 0, 12, 256);
+            }
+            // Drobné ornamenty
+            ctx.fillStyle = motifColor;
+            for (let x = 22; x < 256; x += 64) {
+                for (let y = 24; y < 256; y += 64) {
+                    ctx.beginPath();
+                    ctx.arc(x, y, 2.5, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+            tex.repeat.set(3, 1.5);
+            tex.encoding = THREE.sRGBEncoding;
+            return tex;
+        }
+
+        function createTileTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 256;
+            canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#cfd8ce';
+            ctx.fillRect(0, 0, 256, 256);
+
+            const h = 32;
+            const w = 64;
+            for (let row = 0; row < 8; row++) {
+                const offset = (row % 2) * (w / 2);
+                for (let col = -1; col < 5; col++) {
+                    const shade = 0.94 + Math.random() * 0.08;
+                    ctx.fillStyle = `rgb(${Math.round(166 * shade)}, ${Math.round(188 * shade)}, ${Math.round(168 * shade)})`;
+                    ctx.fillRect(col * w + offset + 2, row * h + 2, w - 4, h - 4);
+                }
+            }
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+            tex.repeat.set(3, 2);
+            tex.encoding = THREE.sRGBEncoding;
+            return tex;
+        }
+
+        function createFabricTexture(baseHex, accentHex, plaid = false) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 256;
+            canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = baseHex;
+            ctx.fillRect(0, 0, 256, 256);
+
+            // Tkaná struktura
+            ctx.fillStyle = 'rgba(255,255,255,0.06)';
+            for (let i = 0; i < 256; i += 6) {
+                ctx.fillRect(0, i, 256, 2);
+                ctx.fillRect(i, 0, 2, 256);
+            }
+            if (plaid) {
+                ctx.fillStyle = accentHex;
+                ctx.globalAlpha = 0.45;
+                for (let i = 0; i < 256; i += 64) {
+                    ctx.fillRect(0, i + 12, 256, 18);
+                    ctx.fillRect(i + 12, 0, 18, 256);
+                }
+                ctx.globalAlpha = 0.7;
+                ctx.fillStyle = '#f5b942';
+                for (let i = 0; i < 256; i += 64) {
+                    ctx.fillRect(0, i + 20, 256, 3);
+                    ctx.fillRect(i + 20, 0, 3, 256);
+                }
+                ctx.globalAlpha = 1;
+            }
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+            tex.repeat.set(2, 2);
+            tex.encoding = THREE.sRGBEncoding;
+            return tex;
+        }
+
+        function createGiftPaperTexture(bgHex, stripeHex) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 128;
+            canvas.height = 128;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = bgHex;
+            ctx.fillRect(0, 0, 128, 128);
+            ctx.strokeStyle = stripeHex;
+            ctx.lineWidth = 6;
+            for (let i = -128; i < 256; i += 24) {
+                ctx.beginPath();
+                ctx.moveTo(i, 0);
+                ctx.lineTo(i + 128, 128);
+                ctx.stroke();
+            }
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+            tex.encoding = THREE.sRGBEncoding;
+            return tex;
+        }
+
+        // =========================================================================
+        // 3. ZÁKLADNÍ NASTAVENÍ THREE.JS SCÉNY
+        // =========================================================================
+        const canvas = document.getElementById('game-canvas');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x13202a);
+        scene.fog = new THREE.FogExp2(0x1f1916, 0.032);
+
+        const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 60);
+        // Výška očí malého vánočního skřítka
+        const ELF_HEIGHT = 1.28;
+        camera.position.set(0, ELF_HEIGHT, 3.2);
+
+        const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.08;
+        renderer.outputEncoding = THREE.sRGBEncoding;
+
+        // Sdílené textury
+        const woodFloorTex = createWoodFloorTexture();
+        const woodRoughTex = createWoodRoughnessMap();
+        const livingWallTex = createWallpaperTexture('#e8dcc8', 'rgba(200,180,150,0.22)', 'rgba(180,150,110,0.2)');
+        const kitchenWallTex = createWallpaperTexture('#d5dfd3', 'rgba(160,180,158,0.2)', 'rgba(120,145,118,0.18)');
+        const bedroomWallTex = createWallpaperTexture('#d3dde6', 'rgba(170,188,205,0.22)', 'rgba(130,150,175,0.2)');
+        const tileTex = createTileTexture();
+
+        const floorMat = new THREE.MeshStandardMaterial({
+            map: woodFloorTex,
+            roughnessMap: woodRoughTex,
+            roughness: 0.65,
+            metalness: 0.05
+        });
+
+        // =========================================================================
+        // 4. OSVĚTLENÍ SCÉNY (TEPLÉ, ÚTULNÉ, STÍNĚNÉ)
+        // =========================================================================
+        const hemiLight = new THREE.HemisphereLight(0xffe7c2, 0x3b2c22, 0.58);
+        scene.add(hemiLight);
+
+        // Jemné měsíční světlo z okna
+        const moonLight = new THREE.DirectionalLight(0xaac8f5, 0.42);
+        moonLight.position.set(2, 6, -12);
+        moonLight.castShadow = true;
+        moonLight.shadow.mapSize.width = 1024;
+        moonLight.shadow.mapSize.height = 1024;
+        scene.add(moonLight);
+
+        // Světlo z krbu v obýváku
+        const fireLight = new THREE.PointLight(0xff8c38, 1.35, 11, 2);
+        fireLight.position.set(0, 0.9, -4.1);
+        fireLight.castShadow = true;
+        scene.add(fireLight);
+
+        // Závěsná lampa v kuchyni
+        const kitchenLampLight = new THREE.PointLight(0xffd9a0, 1.15, 12, 2);
+        kitchenLampLight.position.set(-9.5, 2.7, 0);
+        kitchenLampLight.castShadow = true;
+        scene.add(kitchenLampLight);
+
+        // Lampička v ložnici
+        const bedroomLampLight = new THREE.PointLight(0xffd28f, 1.0, 10, 2);
+        bedroomLampLight.position.set(11.3, 1.25, -2.5);
+        bedroomLampLight.castShadow = true;
+        scene.add(bedroomLampLight);
+
+        // Světlo vánočního stromečku (zpočátku slabé, po rozsvícení září)
+        const treeLight = new THREE.PointLight(0xffd36b, 0.15, 9, 2);
+        treeLight.position.set(-3.0, 1.8, -3.0);
+        scene.add(treeLight);
+
+        // =========================================================================
+        // 5. STAVBA BYTU (3 PROPOJENÉ MÍSTNOSTI: OBÝVÁK, KUCHYŇ, LOŽNICE)
+        //    Rozměry:
+        //    Obývák: x = -5..5,   z = -5..5
+        //    Kuchyň: x = -14..-5, z = -5..5 (průchod v x=-5, z=-1.5..1.5)
+        //    Ložnice: x = 5..14,  z = -5..5 (průchod v x=5,  z=-1.5..1.5)
+        // =========================================================================
+        const WALL_H = 3.6;
+        const ceilingMat = new THREE.MeshStandardMaterial({ color: 0xf4ead8, roughness: 0.9 });
+        const trimMat = new THREE.MeshStandardMaterial({ color: 0xf7efe0, roughness: 0.6 });
+        const darkWoodMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.55 });
+        const medWoodMat = new THREE.MeshStandardMaterial({ color: 0x8c5e35, roughness: 0.55 });
+
+        function addBox(w, h, d, x, y, z, mat, cast = true, receive = true) {
+            const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+            mesh.position.set(x, y, z);
+            mesh.castShadow = cast;
+            mesh.receiveShadow = receive;
+            scene.add(mesh);
+            return mesh;
+        }
+
+        // Podlaha a strop celého bytu
+        addBox(28.4, 0.1, 10.4, 0, -0.05, 0, floorMat, false, true);
+        addBox(28.4, 0.1, 10.4, 0, WALL_H + 0.05, 0, ceilingMat, false, true);
+
+        // Materiály stěn
+        const livingMat = new THREE.MeshStandardMaterial({ map: livingWallTex, roughness: 0.9 });
+        const kitchenMat = new THREE.MeshStandardMaterial({ map: kitchenWallTex, roughness: 0.85 });
+        const bedroomMat = new THREE.MeshStandardMaterial({ map: bedroomWallTex, roughness: 0.9 });
+
+        // Obvodové stěny
+        addBox(10, WALL_H, 0.2, 0, WALL_H / 2, -5.0, livingMat, false, true);  // Obývák zadní
+        addBox(10, WALL_H, 0.2, 0, WALL_H / 2, 5.0, livingMat, false, true);   // Obývák přední
+        addBox(9, WALL_H, 0.2, -9.5, WALL_H / 2, -5.0, kitchenMat, false, true); // Kuchyň zadní
+        addBox(9, WALL_H, 0.2, -9.5, WALL_H / 2, 5.0, kitchenMat, false, true);  // Kuchyň přední
+        addBox(0.2, WALL_H, 10.2, -14.0, WALL_H / 2, 0, kitchenMat, false, true); // Kuchyň levá
+        addBox(9, WALL_H, 0.2, 9.5, WALL_H / 2, -5.0, bedroomMat, false, true);  // Ložnice zadní
+        addBox(9, WALL_H, 0.2, 9.5, WALL_H / 2, 5.0, bedroomMat, false, true);   // Ložnice přední
+        addBox(0.2, WALL_H, 10.2, 14.0, WALL_H / 2, 0, bedroomMat, false, true); // Ložnice pravá
+
+        // Příčky s širokými průchody (šířka dveří 3.2 jednotky)
+        function buildDoorPartition(xPos, mat) {
+            addBox(0.24, WALL_H, 3.4, xPos, WALL_H / 2, -3.3, mat, true, true);
+            addBox(0.24, WALL_H, 3.4, xPos, WALL_H / 2, 3.3, mat, true, true);
+            addBox(0.24, 0.85, 3.2, xPos, WALL_H - 0.425, 0, mat, true, true);
+            // Dekorativní dřevěný rám průchodu
+            addBox(0.32, 2.75, 0.14, xPos, 1.375, -1.6, trimMat, true, true);
+            addBox(0.32, 2.75, 0.14, xPos, 1.375, 1.6, trimMat, true, true);
+            addBox(0.32, 0.16, 3.35, xPos, 2.75, 0, trimMat, true, true);
+        }
+        buildDoorPartition(-5.0, livingMat);
+        buildDoorPartition(5.0, livingMat);
+
+        // Soklové lišty
+        addBox(28, 0.14, 0.28, 0, 0.07, -4.92, trimMat, false, true);
+        addBox(28, 0.14, 0.28, 0, 0.07, 4.92, trimMat, false, true);
+
+        // Okno se zimní noční oblohou a padajícím 3D sněhem
+        const snowSystems = [];
+        function buildWinterWindow(x, y, z, w, h, rotY = 0) {
+            const grp = new THREE.Group();
+            grp.position.set(x, y, z);
+            grp.rotation.y = rotY;
+
+            // Tmavě modrá noční obloha
+            const sky = new THREE.Mesh(
+                new THREE.PlaneGeometry(w, h),
+                new THREE.MeshBasicMaterial({ color: 0x0d1f3a })
+            );
+            grp.add(sky);
+
+            // Hvězdičky a měsíc
+            const moon = new THREE.Mesh(
+                new THREE.CircleGeometry(0.22, 20),
+                new THREE.MeshBasicMaterial({ color: 0xfff3cc })
+            );
+            moon.position.set(w * 0.28, h * 0.26, 0.01);
+            grp.add(moon);
+
+            // Rám okna
+            const frameT = 0.1;
+            const addF = (fw, fh, fx, fy) => {
+                const m = new THREE.Mesh(new THREE.BoxGeometry(fw, fh, 0.14), trimMat);
+                m.position.set(fx, fy, 0.04);
+                grp.add(m);
+            };
+            addF(w + frameT, frameT, 0, h / 2);
+            addF(w + frameT, frameT, 0, -h / 2);
+            addF(frameT, h + frameT, -w / 2, 0);
+            addF(frameT, h + frameT, w / 2, 0);
+            addF(frameT * 0.6, h, 0, 0);
+            addF(w, frameT * 0.6, 0, 0);
+
+            // 3D padající sníh za oknem
+            const flakeCount = 45;
+            const positions = new Float32Array(flakeCount * 3);
+            for (let i = 0; i < flakeCount; i++) {
+                positions[i * 3] = (Math.random() - 0.5) * (w - 0.2);
+                positions[i * 3 + 1] = (Math.random() - 0.5) * (h - 0.2);
+                positions[i * 3 + 2] = 0.02 + Math.random() * 0.04;
+            }
+            const snowGeo = new THREE.BufferGeometry();
+            snowGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            const snowMat = new THREE.PointsMaterial({ color: 0xffffff, size: 0.06, transparent: true, opacity: 0.85 });
+            const snowPoints = new THREE.Points(snowGeo, snowMat);
+            grp.add(snowPoints);
+            snowSystems.push({ points: snowPoints, h });
+
+            scene.add(grp);
+        }
+        buildWinterWindow(3.2, 2.0, -4.88, 2.2, 1.8);
+        buildWinterWindow(-9.5, 2.0, -4.88, 2.2, 1.6);
+        buildWinterWindow(9.5, 2.0, -4.88, 2.0, 1.7);
+
+        // =========================================================================
+        // 6. INTERAKTIVNÍ SYSTÉM A JISKŘIVÉ UKAZATELE
+        // =========================================================================
+        const interactables = [];
+        const sparkles = [];
+
+        function registerInteractable(mesh, id, getPrompt, onInteract, sparklePos = null) {
+            mesh.userData.interactId = id;
+            mesh.userData.getPrompt = getPrompt;
+            mesh.userData.onInteract = onInteract;
+            interactables.push(mesh);
+
+            if (sparklePos) {
+                const spGeo = new THREE.OctahedronGeometry(0.08, 0);
+                const spMat = new THREE.MeshBasicMaterial({ color: 0xffe082, transparent: true, opacity: 0.9 });
+                const sp = new THREE.Mesh(spGeo, spMat);
+                sp.position.copy(sparklePos);
+                sp.userData.baseY = sparklePos.y;
+                sp.userData.active = true;
+                scene.add(sp);
+                sparkles.push({ id, mesh: sp });
+            }
+        }
+
+        function setSparkleActive(id, active) {
+            sparkles.forEach(s => {
+                if (s.id === id) {
+                    s.mesh.userData.active = active;
+                    s.mesh.visible = active;
+                }
+            });
+        }
+
+        // Stav hry
+        const state = {
+            treeDecorated: false,
+            treeLightsOn: false,
+            giftsWrapped: 0,
+            schnitzelStep: 0, // 0: syrový, 1: mouka, 2: vajíčko, 3: strouhanka, 4: usmaženo
+            cookiesDone: 0,
+            bedMade: false,
+            socksCollected: 0
+        };
+        const TOTAL_TASKS = 13; // 1+1+3+4+4+1+3 => počítáno přes getProgressRatio
+        let victoryShown = false;
+
+        function getProgressRatio() {
+            const done =
+                (state.treeDecorated ? 1 : 0) +
+                (state.treeLightsOn ? 1 : 0) +
+                state.giftsWrapped +
+                state.schnitzelStep +
+                state.cookiesDone +
+                (state.bedMade ? 1 : 0) +
+                state.socksCollected;
+            return Math.min(1, done / 17);
+        }
+
+        // =========================================================================
+        // 7. OBÝVÁK (Krb, pohovka, koberec, kakao, stromeček, dárky)
+        // =========================================================================
+        // Krb s animovanými plamínky
+        addBox(2.2, 1.5, 0.7, 0, 0.75, -4.55, new THREE.MeshStandardMaterial({ color: 0x6b4f3d, roughness: 0.8 }));
+        addBox(2.5, 0.14, 0.9, 0, 1.55, -4.55, darkWoodMat);
+        addBox(1.3, 0.95, 0.45, 0, 0.48, -4.35, new THREE.MeshBasicMaterial({ color: 0x1a120e }), false, false);
+
+        // Plamínky v krbu
+        const flameMeshes = [];
+        for (let i = 0; i < 3; i++) {
+            const fMat = new THREE.MeshBasicMaterial({ color: i === 1 ? 0xffd54f : 0xff7043 });
+            const f = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.48 + (i === 1 ? 0.15 : 0), 8), fMat);
+            f.position.set((i - 1) * 0.22, 0.35, -4.25);
+            scene.add(f);
+            flameMeshes.push(f);
+        }
+
+        // Koberec
+        const rugTex = createFabricTexture('#7d2632', '#b8860b', true);
+        const livingRug = new THREE.Mesh(
+            new THREE.BoxGeometry(4.4, 0.03, 3.0),
+            new THREE.MeshStandardMaterial({ map: rugTex, roughness: 0.95 })
+        );
+        livingRug.position.set(0.3, 0.015, -0.5);
+        livingRug.receiveShadow = true;
+        scene.add(livingRug);
+
+        // Pohovka (L-tvar s polštářky)
+        const sofaMat = new THREE.MeshStandardMaterial({ map: createFabricTexture('#2c523b', '#1e3a29', false), roughness: 0.9 });
+        addBox(3.0, 0.42, 1.0, 0.5, 0.21, 1.3, sofaMat);
+        addBox(3.0, 0.6, 0.25, 0.5, 0.68, 1.72, sofaMat);
+        addBox(0.28, 0.55, 1.0, -0.9, 0.45, 1.3, sofaMat);
+        addBox(0.28, 0.55, 1.0, 1.9, 0.45, 1.3, sofaMat);
+        // Polštářky na pohovce
+        const pillowRed = new THREE.MeshStandardMaterial({ color: 0x8b2635, roughness: 0.85 });
+        const pillowGold = new THREE.MeshStandardMaterial({ color: 0xd4af37, roughness: 0.85 });
+        addBox(0.42, 0.42, 0.15, -0.45, 0.62, 1.48, pillowRed);
+        addBox(0.42, 0.42, 0.15, 1.45, 0.62, 1.48, pillowGold);
+
+        // Konferenční stolek a horké kakao
+        addBox(1.5, 0.08, 0.85, 0.5, 0.44, -0.2, medWoodMat);
+        addBox(0.08, 0.42, 0.08, -0.15, 0.21, -0.52, darkWoodMat);
+        addBox(0.08, 0.42, 0.08, 1.15, 0.21, -0.52, darkWoodMat);
+        addBox(0.08, 0.42, 0.08, -0.15, 0.21, 0.12, darkWoodMat);
+        addBox(0.08, 0.42, 0.08, 1.15, 0.21, 0.12, darkWoodMat);
+        // Hrneček kakaa
+        const mug = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.08, 0.075, 0.14, 16),
+            new THREE.MeshStandardMaterial({ color: 0x8b2635, roughness: 0.3 })
+        );
+        mug.position.set(0.35, 0.55, -0.2);
+        scene.add(mug);
+
+        // Svíčka na stolku
+        const candle = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.055, 0.055, 0.16, 14),
+            new THREE.MeshStandardMaterial({ color: 0xfdf6e3, roughness: 0.6 })
+        );
+        candle.position.set(0.75, 0.56, -0.15);
+        scene.add(candle);
+        const candleFlame = new THREE.Mesh(
+            new THREE.ConeGeometry(0.025, 0.07, 8),
+            new THREE.MeshBasicMaterial({ color: 0xffd54f })
+        );
+        candleFlame.position.set(0.75, 0.67, -0.15);
+        scene.add(candleFlame);
+
+        // Vánoční stromeček (vysoký, bohatý)
+        const treeGroup = new THREE.Group();
+        treeGroup.position.set(-3.0, 0, -3.0);
+        const pineMat = new THREE.MeshStandardMaterial({ color: 0x1e4d2b, roughness: 0.85 });
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 0.6, 10), darkWoodMat);
+        trunk.position.y = 0.3;
+        trunk.castShadow = true;
+        treeGroup.add(trunk);
+
+        const tiers = [
+            { r: 1.15, h: 1.35, y: 1.1 },
+            { r: 0.9,  h: 1.25, y: 1.85 },
+            { r: 0.65, h: 1.05, y: 2.5 }
+        ];
+        tiers.forEach(t => {
+            const cone = new THREE.Mesh(new THREE.ConeGeometry(t.r, t.h, 14), pineMat);
+            cone.position.y = t.y;
+            cone.castShadow = true;
+            cone.receiveShadow = true;
+            treeGroup.add(cone);
+        });
+
+        // Hvězda na vrcholu (skrytá, dokud hráč neozdobí stromeček)
+        const treeStar = new THREE.Mesh(
+            new THREE.OctahedronGeometry(0.22, 0),
+            new THREE.MeshStandardMaterial({ color: 0xffd54f, emissive: 0xffb300, emissiveIntensity: 0.6, metalness: 0.6, roughness: 0.2 })
+        );
+        treeStar.position.y = 3.12;
+        treeStar.visible = false;
+        treeGroup.add(treeStar);
+
+        // Pověšené ozdoby (na začátku skryté)
+        const treeOrnaments = [];
+        const ornColors = [0xb03a4b, 0xf5b942, 0xfdf6e3, 0xd4af37];
+        for (let i = 0; i < 14; i++) {
+            const angle = (i / 14) * Math.PI * 2 + Math.random() * 0.4;
+            const level = i % 3;
+            const rad = level === 0 ? 0.92 : (level === 1 ? 0.68 : 0.44);
+            const y = level === 0 ? 1.0 + Math.random() * 0.35 : (level === 1 ? 1.7 + Math.random() * 0.3 : 2.35 + Math.random() * 0.25);
+            const ball = new THREE.Mesh(
+                new THREE.SphereGeometry(0.085, 12, 12),
+                new THREE.MeshStandardMaterial({ color: ornColors[i % ornColors.length], metalness: 0.5, roughness: 0.2 })
+            );
+            ball.position.set(Math.cos(angle) * rad, y, Math.sin(angle) * rad);
+            ball.visible = false;
+            treeGroup.add(ball);
+            treeOrnaments.push(ball);
+        }
+
+        // Světýlka na stromečku (na začátku pohaslá)
+        const treeBulbs = [];
+        for (let i = 0; i < 18; i++) {
+            const angle = (i / 18) * Math.PI * 2 * 1.5;
+            const t = i / 18;
+            const rad = 1.05 * (1 - t * 0.62);
+            const y = 0.78 + t * 2.0;
+            const bMat = new THREE.MeshBasicMaterial({ color: 0x5c4f38 });
+            const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 8), bMat);
+            bulb.position.set(Math.cos(angle) * rad, y, Math.sin(angle) * rad);
+            treeGroup.add(bulb);
+            treeBulbs.push(bulb);
+        }
+        scene.add(treeGroup);
+
+        // Krabice s ozdobami na zemi vedle stromečku (Interakce: ozdobit stromeček)
+        const ornBox = addBox(0.55, 0.28, 0.45, -1.7, 0.14, -2.5, new THREE.MeshStandardMaterial({ color: 0xc29e76, roughness: 0.85 }));
+        registerInteractable(
+            ornBox,
+            'tree-ornaments',
+            () => state.treeDecorated ? null : 'Ozdobit stromeček a dát hvězdu',
+            () => {
+                if (state.treeDecorated) return;
+                state.treeDecorated = true;
+                treeOrnaments.forEach(o => o.visible = true);
+                treeStar.visible = true;
+                ornBox.visible = false;
+                setSparkleActive('tree-ornaments', false);
+                markTodoDone('todo-tree-ornaments');
+                playTaskComplete();
+                updateProgress();
+            },
+            new THREE.Vector3(-1.7, 0.52, -2.5)
+        );
+
+        // Zástrčka světýlek (Interakce: rozsvítit světýlka)
+        const lightsSwitch = addBox(0.28, 0.22, 0.22, -4.2, 0.11, -3.5, new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.5, roughness: 0.3 }));
+        registerInteractable(
+            lightsSwitch,
+            'tree-lights',
+            () => state.treeLightsOn ? null : 'Rozsvítit světýlka na stromečku',
+            () => {
+                if (state.treeLightsOn) return;
+                state.treeLightsOn = true;
+                treeLight.intensity = 1.65;
+                treeBulbs.forEach((b, idx) => {
+                    b.material.color.setHex(idx % 2 === 0 ? 0xffe082 : 0xffb74d);
+                });
+                setSparkleActive('tree-lights', false);
+                markTodoDone('todo-tree-lights');
+                playTaskComplete();
+                updateProgress();
+            },
+            new THREE.Vector3(-4.2, 0.48, -3.5)
+        );
+
+        // 3 Rozbalené dárky k zabalení
+        const giftPaperMats = [
+            new THREE.MeshStandardMaterial({ map: createGiftPaperTexture('#8b2635', '#f5b942'), roughness: 0.5 }),
+            new THREE.MeshStandardMaterial({ map: createGiftPaperTexture('#1e5631', '#fdf6e3'), roughness: 0.5 }),
+            new THREE.MeshStandardMaterial({ map: createGiftPaperTexture('#2c4b75', '#d4af37'), roughness: 0.5 })
+        ];
+        const cardboardMat = new THREE.MeshStandardMaterial({ color: 0xc29e76, roughness: 0.85 });
+        const giftSpecs = [
+            { x: -2.0, z: -1.7, w: 0.42, h: 0.3, d: 0.42 },
+            { x: -2.8, z: -1.4, w: 0.52, h: 0.24, d: 0.36 },
+            { x: -3.7, z: -1.8, w: 0.36, h: 0.38, d: 0.36 }
+        ];
+        giftSpecs.forEach((g, idx) => {
+            const box = addBox(g.w, g.h, g.d, g.x, g.h / 2, g.z, cardboardMat);
+            const id = `gift-${idx}`;
+            let wrapped = false;
+            registerInteractable(
+                box,
+                id,
+                () => wrapped ? null : 'Zabalit dárek',
+                () => {
+                    if (wrapped) return;
+                    wrapped = true;
+                    box.material = giftPaperMats[idx];
+                    // Přidat stuhu
+                    const rMat = new THREE.MeshStandardMaterial({ color: 0xf5b942, roughness: 0.3, metalness: 0.3 });
+                    addBox(g.w + 0.02, g.h + 0.02, 0.05, g.x, g.h / 2, g.z, rMat, false, false);
+                    addBox(0.05, g.h + 0.02, g.d + 0.02, g.x, g.h / 2, g.z, rMat, false, false);
+                    state.giftsWrapped++;
+                    setSparkleActive(id, false);
+                    document.getElementById('label-gifts').textContent = `Zabalit dárky (${state.giftsWrapped}/3)`;
+                    if (state.giftsWrapped === 3) {
+                        markTodoDone('todo-gifts');
+                        playTaskComplete();
+                    } else {
+                        playChime();
+                    }
+                    updateProgress();
+                },
+                new THREE.Vector3(g.x, g.h + 0.26, g.z)
+            );
+        });
+
+        // =========================================================================
+        // 8. KUCHYŇ (Linka, sporák, pánev, řízky, stůl, cukroví)
+        // =========================================================================
+        const cabinetMat = new THREE.MeshStandardMaterial({ color: 0xdfe6dc, roughness: 0.65 });
+        const backsplashMat = new THREE.MeshStandardMaterial({ map: tileTex, roughness: 0.45 });
+        addBox(7.2, 0.9, 1.0, -9.5, 0.45, -4.35, cabinetMat);
+        addBox(7.3, 0.07, 1.1, -9.5, 0.935, -4.35, medWoodMat);
+        addBox(7.2, 1.4, 0.06, -9.5, 1.65, -4.88, backsplashMat, false, true);
+
+        // Jídelní stůl
+        addBox(2.4, 0.08, 1.4, -9.5, 0.78, 0.2, medWoodMat);
+        addBox(0.1, 0.76, 0.1, -10.55, 0.38, -0.35, darkWoodMat);
+        addBox(0.1, 0.76, 0.1, -8.45, 0.38, -0.35, darkWoodMat);
+        addBox(0.1, 0.76, 0.1, -10.55, 0.38, 0.75, darkWoodMat);
+        addBox(0.1, 0.76, 0.1, -8.45, 0.38, 0.75, darkWoodMat);
+
+        // Závěsná lampa nad stolem
+        const pendant = new THREE.Mesh(
+            new THREE.ConeGeometry(0.45, 0.35, 16, 1, true),
+            new THREE.MeshStandardMaterial({ color: 0x8b2635, side: THREE.DoubleSide, roughness: 0.4 })
+        );
+        pendant.position.set(-9.5, 2.75, 0.2);
+        scene.add(pendant);
+
+        // Pánev na sporáku
+        const pan = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.32, 0.28, 0.08, 18),
+            new THREE.MeshStandardMaterial({ color: 0x262626, metalness: 0.7, roughness: 0.4 })
+        );
+        pan.position.set(-11.8, 1.0, -4.3);
+        scene.add(pan);
+
+        // Misky: mouka, vajíčko, strouhanka
+        const bowlColors = [0xfdf6e3, 0xf7cf57, 0xd48c46];
+        bowlColors.forEach((col, i) => {
+            const b = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.18, 0.12, 0.1, 14),
+                new THREE.MeshStandardMaterial({ color: col, roughness: 0.8 })
+            );
+            b.position.set(-10.8 + i * 0.48, 1.02, -4.3);
+            scene.add(b);
+        });
+
+        // Řízek (Interakce 4 kroky)
+        const schnitzelMat = new THREE.MeshStandardMaterial({ color: 0xe89a9a, roughness: 0.75 });
+        const schnitzel = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.06, 0.28), schnitzelMat);
+        schnitzel.position.set(-9.1, 1.02, -4.3);
+        schnitzel.castShadow = true;
+        scene.add(schnitzel);
+
+        const schnitzelPrompts = [
+            'Obalit řízek v mouce',
+            'Obalit řízek ve vajíčku',
+            'Obalit řízek ve strouhance',
+            'Osmažit řízek na pánvi'
+        ];
+        registerInteractable(
+            schnitzel,
+            'schnitzel',
+            () => state.schnitzelStep >= 4 ? null : schnitzelPrompts[state.schnitzelStep],
+            () => {
+                if (state.schnitzelStep >= 4) return;
+                state.schnitzelStep++;
+                if (state.schnitzelStep === 1) {
+                    schnitzel.position.set(-10.8, 1.09, -4.3);
+                    schnitzelMat.color.setHex(0xfff9eb);
+                    playChime();
+                } else if (state.schnitzelStep === 2) {
+                    schnitzel.position.set(-10.32, 1.09, -4.3);
+                    schnitzelMat.color.setHex(0xf7cf57);
+                    playChime();
+                } else if (state.schnitzelStep === 3) {
+                    schnitzel.position.set(-9.84, 1.09, -4.3);
+                    schnitzelMat.color.setHex(0xe09f53);
+                    playChime();
+                } else if (state.schnitzelStep === 4) {
+                    schnitzel.position.set(-11.8, 1.06, -4.3);
+                    schnitzelMat.color.setHex(0xb8661d);
+                    setSparkleActive('schnitzel', false);
+                    markTodoDone('todo-schnitzel');
+                    playTaskComplete();
+                }
+                document.getElementById('label-schnitzel').textContent = `Obalit a osmažit řízky (${state.schnitzelStep}/4)`;
+                updateProgress();
+            },
+            new THREE.Vector3(-9.1, 1.32, -4.3)
+        );
+
+        // Slavnostní talíř na cukroví na stole
+        const plate = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.45, 0.35, 0.04, 24),
+            new THREE.MeshStandardMaterial({ color: 0xfdf6e3, roughness: 0.25, metalness: 0.1 })
+        );
+        plate.position.set(-9.5, 0.84, 0.2);
+        scene.add(plate);
+
+        // 4 kousky cukroví na stole k poskládání na talíř
+        const cookieSpecs = [
+            { x: -10.3, z: 0.6, col: 0xe0b373, tx: -9.68, tz: 0.12 },
+            { x: -8.6,  z: 0.5, col: 0xf7eed7, tx: -9.32, tz: 0.12 },
+            { x: -10.1, z: -0.3, col: 0x8c4a27, tx: -9.5,  tz: 0.38 },
+            { x: -8.8,  z: -0.25, col: 0xe0b373, tx: -9.5,  tz: -0.02 }
+        ];
+        cookieSpecs.forEach((c, idx) => {
+            const cookie = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.09, 0.09, 0.03, 12),
+                new THREE.MeshStandardMaterial({ color: c.col, roughness: 0.8 })
+            );
+            cookie.position.set(c.x, 0.84, c.z);
+            scene.add(cookie);
+            const id = `cookie-${idx}`;
+            let placed = false;
+            registerInteractable(
+                cookie,
+                id,
+                () => placed ? null : 'Dát cukroví na talíř',
+                () => {
+                    if (placed) return;
+                    placed = true;
+                    cookie.position.set(c.tx, 0.88, c.tz);
+                    state.cookiesDone++;
+                    setSparkleActive(id, false);
+                    document.getElementById('label-cookies').textContent = `Srovnat cukroví na talíř (${state.cookiesDone}/4)`;
+                    if (state.cookiesDone === 4) {
+                        markTodoDone('todo-cookies');
+                        playTaskComplete();
+                    } else {
+                        playChime();
+                    }
+                    updateProgress();
+                },
+                new THREE.Vector3(c.x, 1.05, c.z)
+            );
+        });
+
+        // =========================================================================
+        // 9. LOŽNICE (Postel, noční stolek s lampičkou, koš a ponožky)
+        // =========================================================================
+        // Kulatý koberec
+        const bedRug = new THREE.Mesh(
+            new THREE.CylinderGeometry(2.1, 2.1, 0.03, 28),
+            new THREE.MeshStandardMaterial({ color: 0xe8dfd1, roughness: 0.95 })
+        );
+        bedRug.position.set(9.5, 0.015, 0.4);
+        bedRug.receiveShadow = true;
+        scene.add(bedRug);
+
+        // Rám postele
+        addBox(2.4, 0.45, 2.6, 9.5, 0.225, -2.8, darkWoodMat);
+        addBox(2.4, 1.25, 0.16, 9.5, 0.625, -4.05, darkWoodMat);
+        // Matrace
+        addBox(2.2, 0.22, 2.4, 9.5, 0.54, -2.8, new THREE.MeshStandardMaterial({ color: 0xfdf6e3, roughness: 0.85 }));
+
+        // Noční stolek s lampičkou
+        addBox(0.65, 0.6, 0.6, 11.3, 0.3, -2.6, medWoodMat);
+        const lampShade = new THREE.Mesh(
+            new THREE.ConeGeometry(0.24, 0.3, 16),
+            new THREE.MeshStandardMaterial({ color: 0xffe0a3, emissive: 0xffb74d, emissiveIntensity: 0.45 })
+        );
+        lampShade.position.set(11.3, 0.95, -2.6);
+        scene.add(lampShade);
+
+        // Rozházená vs ustlaná peřina
+        const messyDuvet = addBox(2.0, 0.26, 1.6, 9.65, 0.72, -2.3, new THREE.MeshStandardMaterial({ color: 0x8b2635, roughness: 0.95 }));
+        messyDuvet.rotation.y = 0.22;
+
+        const tidyDuvet = addBox(2.24, 0.16, 1.85, 9.5, 0.72, -2.4, new THREE.MeshStandardMaterial({ map: createFabricTexture('#8b2635', '#f5b942', true), roughness: 0.9 }));
+        tidyDuvet.visible = false;
+        const pillow1 = addBox(0.8, 0.16, 0.45, 8.95, 0.73, -3.65, new THREE.MeshStandardMaterial({ color: 0xfdf6e3, roughness: 0.85 }));
+        const pillow2 = addBox(0.8, 0.16, 0.45, 10.05, 0.73, -3.65, new THREE.MeshStandardMaterial({ color: 0xfdf6e3, roughness: 0.85 }));
+        pillow1.visible = pillow2.visible = false;
+
+        registerInteractable(
+            messyDuvet,
+            'bed',
+            () => state.bedMade ? null : 'Ustlat postel',
+            () => {
+                if (state.bedMade) return;
+                state.bedMade = true;
+                messyDuvet.visible = false;
+                tidyDuvet.visible = true;
+                pillow1.visible = pillow2.visible = true;
+                setSparkleActive('bed', false);
+                markTodoDone('todo-bed');
+                playTaskComplete();
+                updateProgress();
+            },
+            new THREE.Vector3(9.5, 1.25, -2.4)
+        );
+
+        // Koš na prádlo
+        const basket = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.38, 0.3, 0.55, 16),
+            new THREE.MeshStandardMaterial({ color: 0xb0804f, roughness: 0.9 })
+        );
+        basket.position.set(12.2, 0.275, 0.8);
+        basket.castShadow = true;
+        scene.add(basket);
+
+        // 3 rozházené ponožky
+        const sockSpecs = [
+            { x: 8.6, z: 1.4, col: 0x8b2635 },
+            { x: 10.3, z: 1.8, col: 0x1e5631 },
+            { x: 9.2, z: 0.1, col: 0xf5b942 }
+        ];
+        sockSpecs.forEach((s, idx) => {
+            const sock = addBox(0.28, 0.06, 0.14, s.x, 0.04, s.z, new THREE.MeshStandardMaterial({ color: s.col, roughness: 0.9 }));
+            sock.rotation.y = Math.random() * Math.PI;
+            const id = `sock-${idx}`;
+            let collected = false;
+            registerInteractable(
+                sock,
+                id,
+                () => collected ? null : 'Sebrat ponožku do koše',
+                () => {
+                    if (collected) return;
+                    collected = true;
+                    sock.visible = false;
+                    state.socksCollected++;
+                    setSparkleActive(id, false);
+                    document.getElementById('label-socks').textContent = `Posbírat ponožky do koše (${state.socksCollected}/3)`;
+                    if (state.socksCollected === 3) {
+                        markTodoDone('todo-socks');
+                        playTaskComplete();
+                    } else {
+                        playChime();
+                    }
+                    updateProgress();
+                },
+                new THREE.Vector3(s.x, 0.32, s.z)
+            );
+        });
+
+        // =========================================================================
+        // 10. UI AKTUALIZACE A POSTUP
+        // =========================================================================
+        function markTodoDone(id) {
+            const el = document.getElementById(id);
+            if (!el) return;
+            el.classList.add('bg-[#1e5631]/15', 'border-[#1e5631]/40');
+            const check = el.querySelector('.todo-check');
+            if (check) {
+                check.textContent = '✓';
+                check.classList.add('bg-[#1e5631]', 'text-white', 'border-[#1e5631]', 'check-pop');
+            }
+        }
+
+        function updateProgress() {
+            const ratio = getProgressRatio();
+            const pct = Math.round(ratio * 100);
+            document.getElementById('atmosphere-bar').style.width = `${pct}%`;
+            document.getElementById('atmosphere-percent').textContent = `${pct}%`;
+
+            // Teplejší a jasnější atmosféra s postupem hry
+            hemiLight.intensity = 0.58 + ratio * 0.38;
+            renderer.toneMappingExposure = 1.08 + ratio * 0.16;
+
+            if (pct === 100 && !victoryShown) {
+                victoryShown = true;
+                setTimeout(() => {
+                    document.exitPointerLock?.();
+                    const modal = document.getElementById('victory-modal');
+                    modal.classList.remove('hidden');
+                    modal.classList.add('flex');
+                }, 650);
+            }
+        }
+
+        function toggleTodoList() {
+            const body = document.getElementById('todo-body');
+            const icon = document.getElementById('todo-toggle-icon');
+            if (body.classList.contains('hidden')) {
+                body.classList.remove('hidden');
+                icon.textContent = '▼';
+            } else {
+                body.classList.add('hidden');
+                icon.textContent = '▲';
+            }
+        }
+
+        function closeVictoryModal() {
+            const modal = document.getElementById('victory-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function resetGame() {
+            location.reload();
+        }
+
+        // =========================================================================
+        // 11. OVLÁDÁNÍ (CHŮZE, ROZHLÍŽENÍ, RAYCAST INTERAKCE)
+        // =========================================================================
+        let gameStarted = false;
+        let yaw = 0;
+        let pitch = 0;
+        const keys = {};
+        const raycaster = new THREE.Raycaster();
+        let currentTarget = null;
+
+        function startGame() {
+            initAudio();
+            gameStarted = true;
+            document.getElementById('start-overlay').classList.add('hidden');
+            document.getElementById('hud-top').classList.remove('opacity-0');
+            document.getElementById('hud-todo').classList.remove('opacity-0');
+            document.getElementById('room-indicator').classList.remove('opacity-0');
+            startMusicBox();
+            try { canvas.requestPointerLock?.(); } catch (e) {}
+        }
+
+        window.addEventListener('keydown', (e) => {
+            keys[e.code] = true;
+            if (gameStarted && e.code === 'KeyE' && currentTarget) {
+                currentTarget.userData.onInteract();
+            }
+        });
+        window.addEventListener('keyup', (e) => keys[e.code] = false);
+
+        // Rozhlížení myší (Pointer Lock + fallback tažení)
+        let isDragging = false;
+        let lastX = 0, lastY = 0;
+
+        canvas.addEventListener('mousedown', (e) => {
+            if (!gameStarted) return;
+            if (document.pointerLockElement === canvas) {
+                if (currentTarget) currentTarget.userData.onInteract();
+            } else {
+                isDragging = true;
+                lastX = e.clientX;
+                lastY = e.clientY;
+                if (currentTarget) currentTarget.userData.onInteract();
+                try { canvas.requestPointerLock?.(); } catch (err) {}
+            }
+        });
+        window.addEventListener('mouseup', () => isDragging = false);
+        window.addEventListener('mousemove', (e) => {
+            if (!gameStarted) return;
+            if (document.pointerLockElement === canvas) {
+                yaw -= e.movementX * 0.0022;
+                pitch -= e.movementY * 0.0022;
+            } else if (isDragging) {
+                yaw -= (e.clientX - lastX) * 0.004;
+                pitch -= (e.clientY - lastY) * 0.004;
+                lastX = e.clientX;
+                lastY = e.clientY;
+            }
+            pitch = Math.max(-Math.PI / 2.6, Math.min(Math.PI / 2.6, pitch));
+        });
+
+        // Jednoduchá kolize se stěnami bytu (včetně průchodů dveřmi)
+        function isValidPosition(x, z) {
+            if (z < -4.2 || z > 4.2 || x < -13.2 || x > 13.2) return false;
+            // Příčka mezi obývákem a kuchyní (x = -5)
+            if (x > -5.5 && x < -4.5 && Math.abs(z) > 1.25) return false;
+            // Příčka mezi obývákem a ložnicí (x = 5)
+            if (x > 4.5 && x < 5.5 && Math.abs(z) > 1.25) return false;
+            return true;
+        }
+
+        function updateRoomName(x) {
+            const nameEl = document.getElementById('room-name');
+            if (x < -5) nameEl.textContent = 'Kuchyň';
+            else if (x > 5) nameEl.textContent = 'Ložnice';
+            else nameEl.textContent = 'Obývák';
+        }
+
+        // Responzivní změna velikosti okna
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // =========================================================================
+        // 12. HLAVNÍ ANIMAČNÍ SMYČKA
+        // =========================================================================
+        const clock = new THREE.Clock();
+        const velocity = new THREE.Vector3();
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+            const t = clock.elapsedTime;
+
+            // Animace ohně v krbu
+            flameMeshes.forEach((f, i) => {
+                f.scale.y = 0.85 + Math.sin(t * 7 + i * 2.1) * 0.18;
+            });
+            fireLight.intensity = 1.25 + getProgressRatio() * 0.55 + Math.sin(t * 8.5) * 0.12;
+            candleFlame.scale.y = 0.9 + Math.sin(t * 10) * 0.15;
+
+            // Padající 3D sníh za okny
+            snowSystems.forEach(sys => {
+                const pos = sys.points.geometry.attributes.position.array;
+                for (let i = 1; i < pos.length; i += 3) {
+                    pos[i] -= dt * 0.45;
+                    if (pos[i] < -sys.h / 2) pos[i] = sys.h / 2;
+                }
+                sys.points.geometry.attributes.position.needsUpdate = true;
+            });
+
+            // Plovoucí zlaté jiskřičky nad nedokončenými úkoly
+            sparkles.forEach((s, idx) => {
+                if (s.mesh.userData.active) {
+                    s.mesh.rotation.y += dt * 1.8;
+                    s.mesh.position.y = s.mesh.userData.baseY + Math.sin(t * 2.6 + idx) * 0.08;
+                }
+            });
+
+            // Pohyb hráče
+            if (gameStarted) {
+                camera.rotation.order = 'YXZ';
+                camera.rotation.y = yaw;
+                camera.rotation.x = pitch;
+
+                const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+                const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+                const moveDir = new THREE.Vector3();
+
+                if (keys['KeyW'] || keys['ArrowUp']) moveDir.add(forward);
+                if (keys['KeyS'] || keys['ArrowDown']) moveDir.sub(forward);
+                if (keys['KeyD'] || keys['ArrowRight']) moveDir.add(right);
+                if (keys['KeyA'] || keys['ArrowLeft']) moveDir.sub(right);
+
+                if (moveDir.lengthSq() > 0) moveDir.normalize();
+                const speed = 3.8;
+                velocity.lerp(moveDir.multiplyScalar(speed), dt * 9);
+
+                const nextX = camera.position.x + velocity.x * dt;
+                const nextZ = camera.position.z + velocity.z * dt;
+                if (isValidPosition(nextX, camera.position.z)) camera.position.x = nextX;
+                if (isValidPosition(camera.position.x, nextZ)) camera.position.z = nextZ;
+                updateRoomName(camera.position.x);
+
+                // Raycasting na střed obrazovky pro interakci
+                raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+                const hits = raycaster.intersectObjects(interactables, false);
+                const promptEl = document.getElementById('interact-prompt');
+                const crosshairEl = document.getElementById('crosshair');
+
+                if (hits.length > 0 && hits[0].distance < 4.5 && hits[0].object.visible) {
+                    const obj = hits[0].object;
+                    const txt = obj.userData.getPrompt();
+                    if (txt) {
+                        currentTarget = obj;
+                        document.getElementById('interact-text').textContent = txt;
+                        promptEl.classList.remove('opacity-0');
+                        crosshairEl.classList.add('active');
+                    } else {
+                        currentTarget = null;
+                        promptEl.classList.add('opacity-0');
+                        crosshairEl.classList.remove('active');
+                    }
+                } else {
+                    currentTarget = null;
+                    promptEl.classList.add('opacity-0');
+                    crosshairEl.classList.remove('active');
+                }
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        window.onload = function () {
+            animate();
+        };
+    </script>
+</body>
+</html>
